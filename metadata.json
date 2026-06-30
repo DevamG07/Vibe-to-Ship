@@ -1,0 +1,6 @@
+{
+  "name": "CivicResolve",
+  "description": "A social civic engagement platform empowering citizens to report infrastructure issues with AI categorization, video support, interactive maps, predictive insights, and gamified community impact leaderboards.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
