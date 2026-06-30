@@ -53,7 +53,7 @@ Return ONLY a JSON object with:
       contents.push({ text: prompt });
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.1-pro-preview",
+        model: "gemini-3.5-flash",
         contents,
         config: {
           responseMimeType: "application/json",
@@ -175,6 +175,31 @@ Provide a short 2-3 sentence summary of the area context.`;
       }
       
       res.json({ reply: errorMessage });
+    }
+  });
+
+  // AI Route for Leaderboard Insights
+  app.post("/api/leaderboard-insight", async (req, res) => {
+    try {
+      const { users } = req.body;
+      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      
+      const userSummary = users.slice(0, 5).map((u: any, i: number) => `${i + 1}. ${u.name} - ${u.points} pts`).join("\n");
+      
+      const prompt = `Analyze the following top 5 community contributors based on their points:
+${userSummary}
+
+Write a short, engaging, and encouraging 2-sentence summary praising the community's effort and highlighting the top contributor's impact. Make it feel rewarding and gamified.`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-flash",
+        contents: prompt
+      });
+      
+      res.json({ insight: response.text });
+    } catch (error: any) {
+      console.error("Error generating leaderboard insight:", error.message || error);
+      res.json({ insight: "Keep up the great work! Every issue reported makes our community better." });
     }
   });
 

@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { db } from '../firebase';
-import { collection, addDoc } from 'firebase/firestore';
-import { Camera, MapPin, UploadCloud, CheckCircle, AlertCircle, X, UserCheck } from 'lucide-react';
+import { collection, addDoc, getDocs, doc, updateDoc, increment } from 'firebase/firestore';
+import { Camera, MapPin, UploadCloud, CheckCircle, AlertCircle, X, UserCheck, Search } from 'lucide-react';
 import { motion } from 'motion/react';
 import { MapContainer, TileLayer, Marker, Popup, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
@@ -17,12 +17,57 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
+function getDistanceFromLatLonInKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+  var R = 6371; // Radius of the earth in km
+  var dLat = deg2rad(lat2-lat1);  
+  var dLon = deg2rad(lon2-lon1); 
+  var a = 
+    Math.sin(dLat/2) * Math.sin(dLat/2) +
+    Math.cos(deg2rad(lat1)) * Math.cos(deg2rad(lat2)) * 
+    Math.sin(dLon/2) * Math.sin(dLon/2)
+    ; 
+  var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)); 
+  var d = R * c; // Distance in km
+  return d;
+}
+
+function deg2rad(deg: number) {
+  return deg * (Math.PI/180)
+}
+
+async function reverseGeocode(lat: number, lng: number): Promise<string> {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`);
+    const data = await res.json();
+    if (data && data.display_name) {
+      return data.display_name;
+    }
+  } catch (e) {
+    console.error("Reverse geocoding failed", e);
+  }
+  return `Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`;
+}
+
+async function geocode(address: string): Promise<{lat: number, lng: number} | null> {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}`);
+    const data = await res.json();
+    if (data && data.length > 0) {
+      return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+    }
+  } catch (e) {
+    console.error("Geocoding failed", e);
+  }
+  return null;
+}
+
 function LocationMarker({ location, setLocation, setFormData }: { location: any, setLocation: any, setFormData: any }) {
   const map = useMapEvents({
-    click(e) {
+    async click(e) {
       const newLoc = { lat: e.latlng.lat, lng: e.latlng.lng };
       setLocation(newLoc);
-      setFormData((prev: any) => ({ ...prev, locationAddress: `Lat: ${newLoc.lat.toFixed(4)}, Lng: ${newLoc.lng.toFixed(4)}` }));
+      const address = await reverseGeocode(newLoc.lat, newLoc.lng);
+      setFormData((prev: any) => ({ ...prev, locationAddress: address }));
     },
   });
 
@@ -56,19 +101,37 @@ export default function ReportIssue() {
   const [authPerson, setAuthPerson] = useState<{name: string, contact: string} | null>(null);
 
   const [analyzingImage, setAnalyzingImage] = useState(false);
-  const [imageAnalysis, setImageAnalysis] = useState<{severity: string, priority: number, department: string} | null>(null);
+  const [imageAnalysis, setImageAnalysis] = useState<{severity: string, priority: number, department: string, authorizedPerson?: string, authorizedPersonContact?: string} | null>(null);
 
   useEffect(() => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
           setMapCenter({ lat: pos.coords.latitude, lng: pos.coords.longitude });
           if (!location) {
              setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-             setFormData(prev => ({ ...prev, locationAddress: `Lat: ${pos.coords.latitude.toFixed(4)}, Lng: ${pos.coords.longitude.toFixed(4)}` }));
+             const address = await reverseGeocode(pos.coords.latitude, pos.coords.longitude);
+             setFormData(prev => ({ ...prev, locationAddress: address }));
           }
         },
-        () => {}
+        async (error) => {
+          console.warn("Initial geolocation warning:", error.message);
+          try {
+            const res = await fetch('https://ipapi.co/json/');
+            const data = await res.json();
+            if (data && data.latitude && data.longitude) {
+              setMapCenter({ lat: data.latitude, lng: data.longitude });
+              if (!location) {
+                 setLocation({ lat: data.latitude, lng: data.longitude });
+                 const address = await reverseGeocode(data.latitude, data.longitude);
+                 setFormData(prev => ({ ...prev, locationAddress: address }));
+              }
+            }
+          } catch(e) {
+            console.error("Initial IP fallback failed", e);
+          }
+        },
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
       );
     }
   }, []);
@@ -146,22 +209,58 @@ export default function ReportIssue() {
   const getLocation = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        (position) => {
+        async (position) => {
           const newLoc = {
             lat: position.coords.latitude,
             lng: position.coords.longitude
           };
           setLocation(newLoc);
           setMapCenter(newLoc);
-          setFormData(prev => ({ ...prev, locationAddress: `Lat: ${position.coords.latitude.toFixed(4)}, Lng: ${position.coords.longitude.toFixed(4)}` }));
+          
+          const address = await reverseGeocode(newLoc.lat, newLoc.lng);
+          setFormData(prev => ({ ...prev, locationAddress: address }));
         },
-        (error) => {
-          console.error("Error getting location", error);
-          setError("Could not get your location automatically. Please enter it manually.");
-        }
+        async (error) => {
+          console.warn("Geolocation warning:", error.message);
+          try {
+            const res = await fetch('https://ipapi.co/json/');
+            const data = await res.json();
+            if (data && data.latitude && data.longitude) {
+              const newLoc = { lat: data.latitude, lng: data.longitude };
+              setLocation(newLoc);
+              setMapCenter(newLoc);
+              const address = await reverseGeocode(data.latitude, data.longitude);
+              setFormData(prev => ({ ...prev, locationAddress: address }));
+              return;
+            }
+          } catch(e) {
+            console.error("IP fallback failed", e);
+          }
+          let errorMessage = "Could not get your location automatically. Please enter it manually.";
+          if (error.code === error.PERMISSION_DENIED) {
+            errorMessage = "Location access denied. Please enable location permissions or enter address manually.";
+          } else if (error.code === error.POSITION_UNAVAILABLE) {
+            errorMessage = "Location information is unavailable right now. Please enter it manually.";
+          } else if (error.code === error.TIMEOUT) {
+            errorMessage = "Location request timed out. Please enter it manually.";
+          }
+          setError(errorMessage);
+        },
+        { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
       );
     } else {
       setError("Geolocation is not supported by your browser");
+    }
+  };
+
+  const handleGeocodeLocation = async () => {
+    if (!formData.locationAddress) return;
+    const coords = await geocode(formData.locationAddress);
+    if (coords) {
+      setLocation(coords);
+      setMapCenter(coords);
+    } else {
+      setError("Could not find coordinates for this address.");
     }
   };
 
@@ -199,6 +298,26 @@ export default function ReportIssue() {
     setError('');
 
     try {
+      if (location) {
+        const issuesSnapshot = await getDocs(collection(db, 'issues'));
+        let isDuplicate = false;
+        issuesSnapshot.forEach((doc) => {
+          const data = doc.data();
+          if (data.coordinates && data.status !== 'RESOLVED') {
+            const dist = getDistanceFromLatLonInKm(location.lat, location.lng, data.coordinates.lat, data.coordinates.lng);
+            if (dist < 0.05) { // 50 meters
+              isDuplicate = true;
+            }
+          }
+        });
+
+        if (isDuplicate) {
+          setError('An active issue has already been reported very close to this location. Please check the dashboard or upvote the existing issue.');
+          setLoading(false);
+          return;
+        }
+      }
+
       // 1. Analyze severity using our backend Gemini API
       let analysis = imageAnalysis;
       if (!analysis) {
@@ -244,6 +363,12 @@ export default function ReportIssue() {
       };
 
       const docRef = await addDoc(collection(db, 'issues'), issueData);
+
+      // Award 10 points
+      const userRef = doc(db, 'users', currentUser.uid);
+      await updateDoc(userRef, {
+        points: increment(10)
+      });
 
       // 3. Mock send receipt email
       await fetch('/api/send-receipt', {
@@ -356,15 +481,25 @@ export default function ReportIssue() {
               Use Current Location
             </button>
           </div>
-          <input
-            type="text"
-            name="locationAddress"
-            required
-            placeholder="Enter street address or landmark"
-            className="w-full px-4 py-3 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all mb-4 dark:text-white"
-            value={formData.locationAddress}
-            onChange={handleInputChange}
-          />
+          <div className="flex gap-2 mb-4">
+            <input
+              type="text"
+              name="locationAddress"
+              required
+              placeholder="Enter street address or landmark"
+              className="flex-1 px-4 py-3 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all dark:text-white"
+              value={formData.locationAddress}
+              onChange={handleInputChange}
+            />
+            <button
+              type="button"
+              onClick={handleGeocodeLocation}
+              className="px-4 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center"
+              title="Find on map"
+            >
+              <Search className="h-5 w-5" />
+            </button>
+          </div>
           
           <div className="h-64 rounded-xl overflow-hidden border border-slate-300 dark:border-slate-600 relative transition-colors z-0">
             <MapContainer

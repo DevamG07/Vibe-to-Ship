@@ -7,6 +7,7 @@ import CitizenDashboard from "./pages/CitizenDashboard";
 import OfficialDashboard from "./pages/OfficialDashboard";
 import ReportIssue from "./pages/ReportIssue";
 import ChatBot from "./pages/ChatBot";
+import Leaderboard from "./pages/Leaderboard";
 import Navigation from "./components/Navigation";
 import { Moon, Sun } from "lucide-react";
 import { isConfigured } from "./firebase";
@@ -43,7 +44,7 @@ export default function App() {
         <AuthProvider>
           <div className="min-h-screen bg-slate-50 dark:bg-slate-900 font-sans text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
             <ConfigWarning />
-            <div className="max-w-7xl mx-auto w-full flex flex-col flex-1 gap-4 p-4 md:p-6">
+            <div className="max-w-[1600px] mx-auto w-full flex flex-col flex-1 gap-4 p-4 md:p-6">
               <Navigation />
               <main className="flex-1 flex flex-col relative pb-16">
                 <Routes>
@@ -56,6 +57,11 @@ export default function App() {
                   <Route path="/report" element={
                     <PrivateRoute allowedRoles={["citizen"]}>
                       <ReportIssue />
+                    </PrivateRoute>
+                  } />
+                  <Route path="/leaderboard" element={
+                    <PrivateRoute allowedRoles={["citizen", "official"]}>
+                      <Leaderboard />
                     </PrivateRoute>
                   } />
                   <Route path="/chat" element={

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { collection, query, getDocs, updateDoc, doc, orderBy, deleteDoc } from 'firebase/firestore';
+import { collection, query, getDocs, updateDoc, doc, orderBy, deleteDoc, increment } from 'firebase/firestore';
 import { db } from '../firebase';
 import { format } from 'date-fns';
 import { MapPin, AlertTriangle, User, Clock, CheckCircle, ChevronDown, Filter, MoreVertical, Edit2, Trash2 } from 'lucide-react';
@@ -54,9 +54,12 @@ export default function OfficialDashboard() {
     }
   };
 
-  const handleDelete = async (issueId: string) => {
+  const handleDelete = async (issueId: string, userId: string) => {
     try {
       await deleteDoc(doc(db, 'issues', issueId));
+      if (userId) {
+        await updateDoc(doc(db, 'users', userId), { points: increment(-10) });
+      }
       setIssues(issues.filter(issue => issue.id !== issueId));
     } catch (error) {
       console.error("Error deleting issue", error);
@@ -268,7 +271,7 @@ export default function OfficialDashboard() {
                               e.preventDefault();
                               e.stopPropagation();
                               setOpenDropdownId(null);
-                              handleDelete(issue.id);
+                              handleDelete(issue.id, issue.userId);
                             }}
                             className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 transition-colors"
                           >

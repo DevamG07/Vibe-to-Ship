@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { collection, query, orderBy, onSnapshot, doc, updateDoc, arrayUnion, arrayRemove, where, getDocs, getCountFromServer, deleteDoc } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, doc, updateDoc, arrayUnion, arrayRemove, where, getDocs, getCountFromServer, deleteDoc, increment } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -66,7 +66,19 @@ export default function CitizenDashboard() {
     if (navigator.geolocation) {
        navigator.geolocation.getCurrentPosition(
          (pos) => setMapCenter({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-         () => {}
+         async (error) => {
+           console.warn("Geolocation warning in CitizenDashboard:", error.message);
+           try {
+             const res = await fetch('https://ipapi.co/json/');
+             const data = await res.json();
+             if (data && data.latitude && data.longitude) {
+               setMapCenter({ lat: data.latitude, lng: data.longitude });
+             }
+           } catch(e) {
+             console.error("IP fallback failed in CitizenDashboard", e);
+           }
+         },
+         { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
        );
     }
 
@@ -107,9 +119,12 @@ export default function CitizenDashboard() {
     }
   };
 
-  const handleDelete = async (issueId: string) => {
+  const handleDelete = async (issueId: string, userId: string) => {
     try {
       await deleteDoc(doc(db, 'issues', issueId));
+      if (userId) {
+        await updateDoc(doc(db, 'users', userId), { points: increment(-10) });
+      }
     } catch (error) {
       console.error("Error deleting issue", error);
     }
@@ -375,7 +390,7 @@ export default function CitizenDashboard() {
                                 e.preventDefault();
                                 e.stopPropagation();
                                 setOpenDropdownId(null);
-                                handleDelete(issue.id);
+                                handleDelete(issue.id, issue.userId);
                               }}
                               className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 transition-colors"
                             >

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { auth, db } from '../firebase';
+import { auth, db, isConfigured } from '../firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signInAnonymously } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { ShieldAlert } from 'lucide-react';
@@ -34,6 +34,11 @@ export default function Login() {
   const handleInitialSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    
+    if (!isConfigured) {
+      setError('Firebase is not configured. Please set the API keys in Settings > Secrets.');
+      return;
+    }
     
     if (!isLogin && role === 'citizen') {
       if (aadhar && aadhar.length !== 12) {
@@ -116,9 +121,11 @@ export default function Login() {
         else navigate('/citizen');
       }
     } catch (err: any) {
-      console.error(err);
+      console.warn("Sign-in warning:", err.message);
       if (err.code === 'auth/operation-not-allowed' || err.code === 'auth/admin-restricted-operation') {
         return handleAnonymousSignIn(role);
+      } else if (err.code === 'auth/email-already-in-use') {
+        setError('This email is already registered. Please sign in instead.');
       } else {
         setError(err.message || 'Authentication failed');
       }
@@ -131,6 +138,11 @@ export default function Login() {
   const handleAnonymousSignIn = async (testRole: 'citizen' | 'official' = 'citizen') => {
     setLoading(true);
     setError('');
+    if (!isConfigured) {
+      setError('Firebase is not configured. Please set the API keys in Settings > Secrets.');
+      setLoading(false);
+      return;
+    }
     try {
       const result = await signInAnonymously(auth);
       
@@ -148,9 +160,9 @@ export default function Login() {
       if (testRole === 'official') navigate('/official');
       else navigate('/citizen');
     } catch (err: any) {
-      console.error(err);
+      console.warn("Sign-in warning:", err.message);
       if (err.code === 'auth/operation-not-allowed' || err.code === 'auth/admin-restricted-operation') {
-        setError('Email/Password and Anonymous sign-in are both disabled. Please go to your Firebase Console -> Authentication -> Sign-in method, and enable "Email/Password" or "Anonymous".');
+        setError('Email/Password and Anonymous sign-in are disabled. To fix this, please open your Firebase Console -> Authentication -> Sign-in method, and enable "Email/Password" and/or "Anonymous".');
       } else {
         setError(err.message || 'Anonymous Sign-In failed');
       }
@@ -162,6 +174,11 @@ export default function Login() {
   const handleGoogleSignIn = async () => {
     setLoading(true);
     setError('');
+    if (!isConfigured) {
+      setError('Firebase is not configured. Please set the API keys in Settings > Secrets.');
+      setLoading(false);
+      return;
+    }
     try {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
@@ -186,11 +203,13 @@ export default function Login() {
         else navigate('/citizen');
       }
     } catch (err: any) {
-      console.error(err);
+      console.warn("Sign-in warning:", err.message);
       if (err.code === 'auth/unauthorized-domain') {
         setError("Domain not authorized for Google Sign-in. Please add this app's URL to Firebase Console > Authentication > Settings > Authorized Domains.");
       } else if (err.code === 'auth/operation-not-allowed') {
         setError('Google sign-in is not enabled. Please go to your Firebase Console -> Authentication -> Sign-in method, and enable "Google".');
+      } else if (err.code === 'auth/popup-closed-by-user') {
+        setError('Sign-in cancelled. The popup was closed before completing.');
       } else {
         setError(err.message || 'Google Sign-In failed');
       }
